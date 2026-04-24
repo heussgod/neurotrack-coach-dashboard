@@ -40,8 +40,8 @@ export function LiveBadge({ live = false }: { live?: boolean }) {
       className={cn(
         "inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium",
         live
-          ? "border-cyan-300/20 bg-cyan-300/10 text-cyan-100"
-          : "border-white/10 bg-white/6 text-slate-200",
+          ? "border-cyan-300/18 bg-cyan-300/8 text-cyan-100"
+          : "border-white/8 bg-white/[0.04] text-slate-200",
       )}
     >
       <span
@@ -50,7 +50,7 @@ export function LiveBadge({ live = false }: { live?: boolean }) {
           live ? "bg-cyan-300 shadow-[0_0_14px_rgba(103,232,249,0.7)]" : "bg-slate-500",
         )}
       />
-      {live ? "Demo mode live" : "Completed session"}
+      {live ? "Prototype mode" : "Stored summary"}
     </span>
   );
 }
@@ -73,12 +73,12 @@ export function SectionSurface({
   return (
     <section
       className={cn(
-        "min-w-0 rounded-lg border border-white/8 bg-[rgba(10,18,30,0.76)] p-5 shadow-[0_14px_36px_rgba(2,6,23,0.18)] backdrop-blur-md md:p-6",
+        "min-w-0 rounded-lg border border-white/6 bg-[rgba(9,16,27,0.72)] p-5 shadow-[0_18px_48px_rgba(2,6,23,0.14)] backdrop-blur-md md:p-6",
         className,
       )}
     >
       {(eyebrow || title || description || actions) && (
-        <div className="mb-5 flex flex-col gap-4 border-b border-white/7 pb-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-1">
             {eyebrow ? (
               <p className="text-xs font-medium uppercase tracking-[0.12em] text-cyan-200/80">
@@ -112,24 +112,17 @@ export function StatTile({
   accent?: "cyan" | "amber" | "rose" | "emerald";
 }) {
   const accentMap = {
-    cyan: "from-cyan-300/18 to-cyan-300/0 text-cyan-100",
-    amber: "from-amber-300/18 to-amber-300/0 text-amber-100",
-    rose: "from-rose-300/18 to-rose-300/0 text-rose-100",
-    emerald: "from-emerald-300/18 to-emerald-300/0 text-emerald-100",
+    cyan: "text-cyan-100",
+    amber: "text-amber-100",
+    rose: "text-rose-100",
+    emerald: "text-emerald-100",
   };
 
   return (
-    <div className="rounded-lg border border-white/8 bg-white/[0.035] p-4">
-      <div
-        className={cn(
-          "mb-4 inline-flex rounded-md bg-gradient-to-r px-2 py-1 text-[11px] font-medium uppercase tracking-[0.12em]",
-          accentMap[accent],
-        )}
-      >
-        {label}
-      </div>
-      <div className="text-3xl font-semibold text-white">{value}</div>
-      <p className="mt-2 text-sm text-slate-400">{helper}</p>
+    <div className="rounded-lg border border-white/6 bg-white/[0.028] p-4">
+      <p className="text-sm text-slate-400">{label}</p>
+      <div className={cn("mt-3 text-3xl font-semibold", accentMap[accent])}>{value}</div>
+      <p className="mt-2 text-sm leading-6 text-slate-500">{helper}</p>
     </div>
   );
 }

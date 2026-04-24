@@ -5,32 +5,27 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
-  Activity,
   ArrowUpRight,
+  Clock3,
   Download,
   Filter,
-  LineChart as LineChartIcon,
   ShieldAlert,
-  Users,
+  TrendingUp,
 } from "lucide-react";
 import {
   Area,
   AreaChart,
-  Bar,
-  BarChart,
   CartesianGrid,
-  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
 
-import { AnalysisDropzone } from "@/components/neurotrack/analysis-dropzone";
-import { AlertsFeed } from "@/components/neurotrack/alerts-feed";
 import { CoachShell } from "@/components/neurotrack/coach-shell";
 import { MountedChart } from "@/components/neurotrack/mounted-chart";
 import { PlayerTable, type SortKey } from "@/components/neurotrack/player-table";
+import { ProofStrip } from "@/components/neurotrack/proof-strip";
 import {
   ActionButton,
   CoachStatusPill,
@@ -46,6 +41,7 @@ import {
   getDashboardBundle,
   getSessionsForTeam,
   type PlayerStatus,
+  type PlayerSummary,
 } from "@/lib/neurotrack-data";
 
 const containerMotion = {
@@ -71,6 +67,26 @@ const statusOrder: Record<PlayerStatus, number> = {
   Normal: 1,
 };
 
+function formatDelta(value: number) {
+  return `${value >= 0 ? "+" : ""}${value}`;
+}
+
+function getPriorityNote(player?: PlayerSummary) {
+  if (!player) {
+    return "Review queue stays quiet until an athlete moves above baseline or triggers a higher-confidence event.";
+  }
+
+  if (player.baselineDelta >= 12) {
+    return "Higher-than-usual session load relative to recent baseline. Review video and consider reducing heading dose in the next block.";
+  }
+
+  if (player.baselineDelta >= 6) {
+    return "Session load is rising versus recent baseline. Keep this athlete in the monitor group through the end of the session.";
+  }
+
+  return "Current session load remains close to recent baseline. Continue normal observation unless sideline context suggests a closer look.";
+}
+
 export function DashboardView() {
   const [teamId, setTeamId] = useState(defaultDashboardTeamId());
   const [requestedSessionId, setRequestedSessionId] = useState(
@@ -79,8 +95,7 @@ export function DashboardView() {
   const [statusFilter, setStatusFilter] = useState<PlayerStatus | "All">("All");
   const [sortKey, setSortKey] = useState<SortKey>("cumulativeExposureScore");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
-  const [selectedPlayerId, setSelectedPlayerId] = useState<string>("");
-  const [feedTick, setFeedTick] = useState(0);
+  const [selectedPlayerId, setSelectedPlayerId] = useState("");
   const [liveClock, setLiveClock] = useState(
     new Date("2026-04-13T19:24:00-04:00"),
   );
@@ -94,7 +109,6 @@ export function DashboardView() {
 
   useEffect(() => {
     const interval = window.setInterval(() => {
-      setFeedTick((current) => current + 1);
       setLiveClock((current) => new Date(current.getTime() + 60_000));
     }, 3200);
 
@@ -143,9 +157,21 @@ export function DashboardView() {
     dashboard.players.find((player) => player.playerId === activeSelectedPlayerId) ??
     dashboard.players[0];
 
-  const featuredAlerts = dashboard.recentAlerts.slice(0, 4);
-  const highlightedAlert =
-    featuredAlerts[feedTick % Math.max(featuredAlerts.length, 1)];
+  const reviewQueue = dashboard.players
+    .filter((player) => player.status !== "Normal")
+    .slice(0, 4);
+
+  const selectedAlerts = useMemo(() => {
+    if (!selectedPlayer) {
+      return dashboard.recentAlerts.slice(0, 3);
+    }
+
+    const playerAlerts = dashboard.recentAlerts.filter(
+      (alert) => alert.playerId === selectedPlayer.playerId,
+    );
+
+    return (playerAlerts.length ? playerAlerts : dashboard.recentAlerts).slice(0, 3);
+  }, [dashboard.recentAlerts, selectedPlayer]);
 
   function handleSort(nextKey: SortKey) {
     if (sortKey === nextKey) {
@@ -158,7 +184,9 @@ export function DashboardView() {
   }
 
   function downloadSummary() {
-    const blob = new Blob([dashboard.summaryBlock], { type: "text/plain;charset=utf-8" });
+    const blob = new Blob([dashboard.summaryBlock], {
+      type: "text/plain;charset=utf-8",
+    });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -169,12 +197,12 @@ export function DashboardView() {
 
   return (
     <CoachShell
-      eyebrow="Coach workspace"
-      title={`${dashboard.team.name} - ${dashboard.session.label}`}
-      description="Fast, coach-facing exposure context for live monitoring and post-session decisions."
+      eyebrow="Coach dashboard"
+      title={dashboard.session.label}
+      description={`${dashboard.team.name} | ${formatSessionDate(dashboard.session.date)} | ${dashboard.summary.playersRecommended} athletes in the review queue`}
       headerActions={
-        <div className="grid gap-4 lg:grid-cols-[1fr_auto]">
-          <div className="grid gap-3 md:grid-cols-3">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="grid gap-3 md:grid-cols-2">
             <label className="space-y-2">
               <span className="text-xs font-medium uppercase tracking-[0.12em] text-slate-400">
                 Team
@@ -182,10 +210,12 @@ export function DashboardView() {
               <select
                 value={teamId}
                 onChange={(event) => setTeamId(event.target.value)}
-                className="w-full rounded-lg border border-white/10 bg-white/6 px-3 py-2.5 text-sm text-white outline-none transition focus:border-cyan-300/30"
+                className="w-full rounded-lg border border-white/8 bg-white/[0.04] px-3 py-2.5 text-sm text-white outline-none transition focus:border-cyan-300/25"
               >
                 <option value="bu-womens">BU Women&apos;s Soccer - First Team</option>
-                <option value="bu-development">BU Women&apos;s Soccer - Development Squad</option>
+                <option value="bu-development">
+                  BU Women&apos;s Soccer - Development Squad
+                </option>
               </select>
             </label>
 
@@ -196,7 +226,7 @@ export function DashboardView() {
               <select
                 value={dashboard.session.id}
                 onChange={(event) => setRequestedSessionId(event.target.value)}
-                className="w-full rounded-lg border border-white/10 bg-white/6 px-3 py-2.5 text-sm text-white outline-none transition focus:border-cyan-300/30"
+                className="w-full rounded-lg border border-white/8 bg-white/[0.04] px-3 py-2.5 text-sm text-white outline-none transition focus:border-cyan-300/25"
               >
                 {availableSessions.map((session) => (
                   <option key={session.id} value={session.id}>
@@ -205,31 +235,20 @@ export function DashboardView() {
                 ))}
               </select>
             </label>
-
-            <label className="space-y-2">
-              <span className="text-xs font-medium uppercase tracking-[0.12em] text-slate-400">
-                Athlete status
-              </span>
-              <select
-                value={statusFilter}
-                onChange={(event) =>
-                  setStatusFilter(event.target.value as PlayerStatus | "All")
-                }
-                className="w-full rounded-lg border border-white/10 bg-white/6 px-3 py-2.5 text-sm text-white outline-none transition focus:border-cyan-300/30"
-              >
-                <option value="All">All athletes</option>
-                <option value="Normal">Normal</option>
-                <option value="Monitor">Monitor</option>
-                <option value="Review Recommended">Review Recommended</option>
-              </select>
-            </label>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 lg:justify-end">
+          <div className="flex flex-wrap items-center gap-3">
             <LiveBadge live={dashboard.session.status === "Live"} />
-            <div className="rounded-lg border border-white/10 bg-white/6 px-3 py-2 text-sm text-slate-300">
+            <div className="rounded-lg border border-white/8 bg-white/[0.04] px-3 py-2 text-sm text-slate-300">
               Last sync {formatTime(liveClock.toISOString())}
             </div>
+            <Link
+              href="/intake"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/8 bg-white/[0.04] px-3 py-2 text-sm font-medium text-white transition hover:bg-white/[0.07]"
+            >
+              Analyze export
+              <ArrowUpRight className="h-4 w-4" />
+            </Link>
           </div>
         </div>
       }
@@ -240,10 +259,6 @@ export function DashboardView() {
         animate="visible"
         className="space-y-6"
       >
-        <motion.div variants={itemMotion}>
-          <AnalysisDropzone />
-        </motion.div>
-
         <motion.div
           variants={itemMotion}
           className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"
@@ -251,19 +266,19 @@ export function DashboardView() {
           <StatTile
             label="Active players"
             value={String(dashboard.summary.activePlayers)}
-            helper="Monitored devices currently paired or uploading."
+            helper="Paired devices included in the live session view."
             accent="cyan"
           />
           <StatTile
             label="Total logged events"
             value={String(dashboard.summary.totalLoggedEvents)}
-            helper="Probable events stored for this session view."
+            helper="Probable events stored in this session."
             accent="emerald"
           />
           <StatTile
             label="High-confidence alerts"
             value={String(dashboard.summary.highConfidenceAlerts)}
-            helper="Only escalated events above the coach alert threshold."
+            helper="Only the events escalated for coach review."
             accent="amber"
           />
           <StatTile
@@ -275,135 +290,30 @@ export function DashboardView() {
         </motion.div>
 
         <motion.div variants={itemMotion}>
-          <SectionSurface
-            eyebrow="Session risk overview"
-            title="Cumulative team exposure is elevated compared with a normal technical block"
-            description="Signals reflect probable head-impact workload from the prototype sensor stream. Use this view to spot athletes who may need reduced heading volume or video review."
-            actions={
-              <>
-                <div className="rounded-lg border border-white/10 bg-white/4 px-3 py-2 text-sm text-slate-200">
-                  {dashboard.summary.teamExposureAverage} avg exposure score
-                </div>
-                <div className="rounded-lg border border-amber-300/15 bg-amber-300/8 px-3 py-2 text-sm text-amber-100">
-                  {dashboard.summary.elevatedTrendPercent}% above recent baseline
-                </div>
-              </>
-            }
-          >
-            <div className="grid gap-6 xl:grid-cols-[0.92fr_1.08fr]">
-              <div className="space-y-5">
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <div className="border-l border-cyan-300/30 pl-4">
-                    <p className="text-sm text-slate-400">Strongest event</p>
-                    <p className="mt-2 text-3xl font-semibold text-white">
-                      {dashboard.summary.strongestEvent} g
-                    </p>
-                  </div>
-                  <div className="border-l border-amber-300/20 pl-4">
-                    <p className="text-sm text-slate-400">High-confidence alerts</p>
-                    <p className="mt-2 text-3xl font-semibold text-white">
-                      {dashboard.summary.highConfidenceAlerts}
-                    </p>
-                  </div>
-                  <div className="border-l border-rose-300/20 pl-4">
-                    <p className="text-sm text-slate-400">Athletes to review</p>
-                    <p className="mt-2 text-3xl font-semibold text-white">
-                      {dashboard.summary.playersRecommended}
-                    </p>
-                  </div>
-                </div>
-
-                {selectedPlayer ? (
-                  <div className="rounded-lg border border-white/10 bg-white/4 p-4">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span className="rounded-lg border border-white/10 bg-white/6 px-3 py-1.5 text-sm font-medium text-white">
-                        Focus athlete
-                      </span>
-                      <span className="text-lg font-semibold text-white">
-                        {selectedPlayer.playerName} #{selectedPlayer.jerseyNumber}
-                      </span>
-                      <CoachStatusPill status={selectedPlayer.status} />
-                    </div>
-                    <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">
-                      {selectedPlayer.baselineDelta >= 12
-                        ? "Higher-than-usual session load relative to recent sessions. Review video and consider reducing heading volume in the next block."
-                        : selectedPlayer.baselineDelta >= 6
-                          ? "Session load is rising versus recent baseline. Keep the athlete in the monitor group through the end of the session."
-                          : "Current session load remains near recent baseline. Continue normal observation unless video or symptoms suggest a closer look."}
-                    </p>
-
-                    <div className="mt-4 flex flex-wrap gap-3 text-sm text-slate-400">
-                      <span>{selectedPlayer.totalEvents} logged events</span>
-                      <span className="h-1 w-1 self-center rounded-full bg-slate-500" />
-                      <span>{selectedPlayer.highConfidenceEvents} high-confidence alerts</span>
-                      <span className="h-1 w-1 self-center rounded-full bg-slate-500" />
-                      <span>Last event {formatTime(selectedPlayer.lastEventTime)}</span>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-
-              <MountedChart className="h-[280px]">
-                <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
-                  <BarChart
-                    layout="vertical"
-                    data={dashboard.topRiskAthletes}
-                    margin={{ top: 6, right: 16, left: 24, bottom: 0 }}
-                  >
-                    <CartesianGrid horizontal={false} stroke="rgba(148,163,184,0.12)" />
-                    <XAxis type="number" stroke="#94a3b8" tickLine={false} axisLine={false} />
-                    <YAxis
-                      type="category"
-                      dataKey="playerName"
-                      width={96}
-                      stroke="#94a3b8"
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <Tooltip
-                      cursor={{ fill: "rgba(15,23,42,0.48)" }}
-                      contentStyle={{
-                        borderRadius: 8,
-                        border: "1px solid rgba(255,255,255,0.08)",
-                        background: "rgba(8,15,26,0.96)",
-                        color: "#fff",
-                      }}
-                    />
-                    <Bar
-                      dataKey="cumulativeExposureScore"
-                      radius={[8, 8, 8, 8]}
-                      fill="#67e8f9"
-                    >
-                      {dashboard.topRiskAthletes.map((player) => (
-                        <Cell
-                          key={player.playerId}
-                          fill={
-                            player.status === "Review Recommended"
-                              ? "#fb7185"
-                              : player.status === "Monitor"
-                                ? "#fbbf24"
-                                : "#67e8f9"
-                          }
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </MountedChart>
-            </div>
-          </SectionSurface>
+          <ProofStrip />
         </motion.div>
 
-        <div className="grid gap-6 xl:grid-cols-[1.45fr_0.95fr]">
+        <div className="grid gap-6 xl:grid-cols-[1.48fr_0.92fr]">
           <motion.div variants={itemMotion}>
             <SectionSurface
-              eyebrow="Ranked athletes"
+              eyebrow="Athlete ranking"
               title="Who needs the closest look right now"
-              description="Sort by load, strongest event, or recency to surface the athletes who may need a lower heading dose next."
+              description="Session load, strongest events, and timing in one scan."
               actions={
-                <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/4 px-3 py-2 text-sm text-slate-300">
+                <div className="flex items-center gap-2 rounded-lg border border-white/8 bg-white/[0.03] px-3 py-2 text-sm text-slate-300">
                   <Filter className="h-4 w-4" />
-                  {statusFilter === "All" ? "Showing all athletes" : `Filtered to ${statusFilter}`}
+                  <select
+                    value={statusFilter}
+                    onChange={(event) =>
+                      setStatusFilter(event.target.value as PlayerStatus | "All")
+                    }
+                    className="bg-transparent text-sm text-white outline-none"
+                  >
+                    <option value="All">All athletes</option>
+                    <option value="Normal">Normal</option>
+                    <option value="Monitor">Monitor</option>
+                    <option value="Review Recommended">Review Recommended</option>
+                  </select>
                 </div>
               }
             >
@@ -421,16 +331,151 @@ export function DashboardView() {
           <div className="space-y-6">
             <motion.div variants={itemMotion}>
               <SectionSurface
-                eyebrow="Exposure trend"
-                title="Cumulative team exposure over time"
-                description="A quick view of how session load has built across the last hour."
+                eyebrow="Review queue"
+                title={
+                  selectedPlayer
+                    ? `${selectedPlayer.playerName} is the current priority view`
+                    : "Current review queue"
+                }
+                description={getPriorityNote(selectedPlayer)}
               >
-                <MountedChart className="h-[250px]">
+                <div className="space-y-5">
+                  <div className="space-y-2">
+                    {reviewQueue.length ? (
+                      reviewQueue.map((player) => (
+                        <button
+                          key={player.playerId}
+                          type="button"
+                          onClick={() => setSelectedPlayerId(player.playerId)}
+                          className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left transition ${
+                            player.playerId === activeSelectedPlayerId
+                              ? "border-cyan-300/18 bg-cyan-300/8"
+                              : "border-white/8 bg-white/[0.025] hover:bg-white/[0.05]"
+                          }`}
+                        >
+                          <div>
+                            <p className="text-sm font-medium text-white">
+                              {player.playerName} #{player.jerseyNumber}
+                            </p>
+                            <p className="mt-1 text-xs text-slate-400">
+                              Load index {player.cumulativeExposureScore} |{" "}
+                              {formatDelta(player.baselineDelta)} vs baseline
+                            </p>
+                          </div>
+                          <CoachStatusPill status={player.status} />
+                        </button>
+                      ))
+                    ) : (
+                      <div className="rounded-lg border border-dashed border-white/8 bg-white/[0.02] px-4 py-5 text-sm text-slate-400">
+                        No athletes are above the current review line in this session view.
+                      </div>
+                    )}
+                  </div>
+
+                  {selectedPlayer ? (
+                    <div className="grid gap-4 border-t border-white/8 pt-4 sm:grid-cols-2">
+                      <div className="border-l border-white/10 pl-4">
+                        <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-400">
+                          Current status
+                        </p>
+                        <div className="mt-2">
+                          <CoachStatusPill status={selectedPlayer.status} />
+                        </div>
+                      </div>
+                      <div className="border-l border-white/10 pl-4">
+                        <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-400">
+                          Load vs baseline
+                        </p>
+                        <p className="mt-2 text-2xl font-semibold text-white">
+                          {formatDelta(selectedPlayer.baselineDelta)}
+                        </p>
+                      </div>
+                      <div className="border-l border-white/10 pl-4">
+                        <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-400">
+                          Strongest event
+                        </p>
+                        <p className="mt-2 text-2xl font-semibold text-white">
+                          {selectedPlayer.strongestEvent} g
+                        </p>
+                      </div>
+                      <div className="border-l border-white/10 pl-4">
+                        <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-400">
+                          Last logged event
+                        </p>
+                        <p className="mt-2 text-2xl font-semibold text-white">
+                          {formatTime(selectedPlayer.lastEventTime)}
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-3 border-t border-white/8 pt-4">
+                    <div className="flex items-center gap-2 text-sm text-slate-300">
+                      <ShieldAlert className="h-4 w-4 text-amber-200" />
+                      Recent high-confidence events
+                    </div>
+
+                    {selectedAlerts.length ? (
+                      selectedAlerts.map((alert) => (
+                        <div
+                          key={alert.eventId}
+                          className="rounded-lg border border-white/8 bg-white/[0.025] px-3 py-3"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-medium text-white">
+                                {alert.playerName} #{alert.jerseyNumber}
+                              </p>
+                              <p className="mt-1 text-sm text-slate-300">
+                                {alert.eventType} | {alert.eventDirection} | {alert.eventIntensity} g
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 text-sm text-slate-400">
+                              <Clock3 className="h-4 w-4" />
+                              {formatTime(alert.timestamp)}
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="rounded-lg border border-dashed border-white/8 bg-white/[0.02] px-4 py-5 text-sm text-slate-400">
+                        No higher-confidence events are visible with the current filter.
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-3">
+                    <ActionButton
+                      emphasis="primary"
+                      onClick={downloadSummary}
+                      icon={<Download className="h-4 w-4" />}
+                    >
+                      Export summary
+                    </ActionButton>
+                    <Link
+                      href={selectedPlayer ? `/athletes/${selectedPlayer.playerId}` : "/dashboard"}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/8 bg-white/[0.04] px-4 py-2 text-sm font-medium text-white transition hover:bg-white/[0.07]"
+                    >
+                      View athlete details
+                      <ArrowUpRight className="h-4 w-4" />
+                    </Link>
+                  </div>
+                </div>
+              </SectionSurface>
+            </motion.div>
+
+            <motion.div variants={itemMotion}>
+              <SectionSurface
+                eyebrow="Team trend"
+                title="Cumulative load through the session"
+                description={`${dashboard.summary.elevatedTrendPercent}% above recent baseline during the current block.`}
+              >
+                <MountedChart className="h-[260px]">
                   <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
                     <AreaChart data={dashboard.exposureTimeline}>
                       <defs>
                         <linearGradient id="teamExposureGradient" x1="0" x2="0" y1="0" y2="1">
-                          <stop offset="0%" stopColor="#67e8f9" stopOpacity={0.4} />
+                          <stop offset="0%" stopColor="#67e8f9" stopOpacity={0.38} />
                           <stop offset="100%" stopColor="#67e8f9" stopOpacity={0.02} />
                         </linearGradient>
                       </defs>
@@ -460,127 +505,64 @@ export function DashboardView() {
                     </AreaChart>
                   </ResponsiveContainer>
                 </MountedChart>
-                <div className="mt-4 flex flex-wrap gap-4 text-sm text-slate-400">
-                  <span className="inline-flex items-center gap-2">
-                    <LineChartIcon className="h-4 w-4 text-cyan-200" />
-                    Load climbed fastest between 18:50 and 19:10.
-                  </span>
+                <div className="mt-4 flex items-center gap-2 text-sm text-slate-400">
+                  <TrendingUp className="h-4 w-4 text-cyan-200" />
+                  Strongest climb came late in the session, where the review queue also filled fastest.
                 </div>
-              </SectionSurface>
-            </motion.div>
-
-            <motion.div variants={itemMotion}>
-              <SectionSurface
-                eyebrow="Recent alerts"
-                title="Higher-confidence events"
-                description="Only the events most likely to warrant coach review are surfaced here."
-                actions={
-                  highlightedAlert ? (
-                    <div className="rounded-lg border border-cyan-300/20 bg-cyan-300/10 px-3 py-2 text-sm text-cyan-50">
-                      Latest: {highlightedAlert.playerName} at{" "}
-                      {formatTime(highlightedAlert.timestamp)}
-                    </div>
-                  ) : null
-                }
-              >
-                <AlertsFeed
-                  alerts={featuredAlerts}
-                  highlightedEventId={highlightedAlert?.eventId}
-                />
               </SectionSurface>
             </motion.div>
           </div>
         </div>
 
-        <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-          <motion.div variants={itemMotion}>
-            <SectionSurface
-              eyebrow="Post-session summary"
-              title="If this session ended now"
-              description="A quick readout coaches can share immediately after practice."
-            >
-              <div className="space-y-4 text-sm leading-6 text-slate-300">
-                <p>
-                  {dashboard.summary.playersRecommended} athletes are currently above the review
-                  threshold. The heaviest total load is concentrated in the center back and central
-                  midfield groups.
-                </p>
-                <p>
-                  Team exposure is trending {dashboard.summary.elevatedTrendPercent}% above a normal
-                  technical block, with the sharpest rise late in the second half of the session.
-                </p>
-                <p>
-                  Strongest logged event: {dashboard.summary.strongestEvent} g. Continue to frame
-                  the session as exposure context rather than diagnosis.
-                </p>
-              </div>
-            </SectionSurface>
-          </motion.div>
-
-          <motion.div variants={itemMotion}>
-            <SectionSurface
-              eyebrow="Coach actions"
-              title="Close the loop"
-              description="Export a coach brief, wrap the current session, or jump into the athlete who currently needs the closest look."
-            >
-              <div className="grid gap-4 md:grid-cols-3">
-                <ActionButton
-                  emphasis="primary"
-                  onClick={downloadSummary}
-                  icon={<Download className="h-4 w-4" />}
-                >
-                  Export summary
-                </ActionButton>
+        <motion.div variants={itemMotion}>
+          <SectionSurface
+            eyebrow="Coach brief"
+            title="What to do with this session"
+            description="Clean enough to present, export, or use for next-day planning."
+            actions={
+              <div className="flex flex-wrap gap-3">
                 <Link
                   href="/session-summary"
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/6 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10"
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/8 bg-white/[0.04] px-4 py-2 text-sm font-medium text-white transition hover:bg-white/[0.07]"
                 >
                   End session
                   <ArrowUpRight className="h-4 w-4" />
                 </Link>
                 <Link
-                  href={selectedPlayer ? `/athletes/${selectedPlayer.playerId}` : "/dashboard"}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/6 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10"
+                  href="/intake"
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/8 bg-white/[0.04] px-4 py-2 text-sm font-medium text-white transition hover:bg-white/[0.07]"
                 >
-                  View athlete details
+                  Analyze new file
                   <ArrowUpRight className="h-4 w-4" />
                 </Link>
               </div>
+            }
+          >
+            <div className="grid gap-6 xl:grid-cols-[1.08fr_0.92fr]">
+              <div className="space-y-4 text-sm leading-7 text-slate-300">
+                <p>
+                  {dashboard.summary.playersRecommended} athletes sit above the review
+                  threshold, and {dashboard.summary.highConfidenceAlerts} higher-confidence
+                  alerts shaped the current queue.
+                </p>
+                <p>
+                  Team load is {dashboard.summary.elevatedTrendPercent}% above recent
+                  baseline. Strongest logged event: {dashboard.summary.strongestEvent} g.
+                </p>
+                <p>
+                  Use athlete detail for video review, then adjust the next heading block
+                  with cumulative load in mind.
+                </p>
+              </div>
 
-              {selectedPlayer ? (
-                <div className="mt-5 grid gap-4 md:grid-cols-3">
-                  <div className="rounded-lg border border-white/10 bg-white/4 p-4">
-                    <div className="inline-flex items-center gap-2 text-sm text-slate-300">
-                      <Users className="h-4 w-4 text-cyan-200" />
-                      Selected athlete
-                    </div>
-                    <p className="mt-3 text-lg font-semibold text-white">
-                      {selectedPlayer.playerName} #{selectedPlayer.jerseyNumber}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-white/10 bg-white/4 p-4">
-                    <div className="inline-flex items-center gap-2 text-sm text-slate-300">
-                      <Activity className="h-4 w-4 text-cyan-200" />
-                      Current exposure
-                    </div>
-                    <p className="mt-3 text-lg font-semibold text-white">
-                      {selectedPlayer.cumulativeExposureScore}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-white/10 bg-white/4 p-4">
-                    <div className="inline-flex items-center gap-2 text-sm text-slate-300">
-                      <ShieldAlert className="h-4 w-4 text-cyan-200" />
-                      Status
-                    </div>
-                    <div className="mt-3">
-                      <CoachStatusPill status={selectedPlayer.status} />
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-            </SectionSurface>
-          </motion.div>
-        </div>
+              <div className="rounded-lg border border-white/6 bg-[#08111b] p-4">
+                <pre className="whitespace-pre-wrap font-sans text-sm leading-7 text-slate-200">
+                  {dashboard.summaryBlock}
+                </pre>
+              </div>
+            </div>
+          </SectionSurface>
+        </motion.div>
       </motion.div>
     </CoachShell>
   );

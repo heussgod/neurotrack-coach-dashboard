@@ -30,6 +30,8 @@ export function PlayerTable({
 }) {
   const headingClass =
     "inline-flex items-center gap-2 text-left text-xs font-medium uppercase tracking-[0.12em] text-slate-400";
+  const formatBaselineDelta = (value: number) =>
+    `${value >= 0 ? "+" : ""}${value}`;
 
   if (!players.length) {
     return (
@@ -41,10 +43,10 @@ export function PlayerTable({
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-white/8">
+    <div className="overflow-hidden rounded-lg border border-white/6">
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y divide-white/8 text-sm">
-          <thead className="bg-white/3">
+          <thead className="bg-white/[0.025]">
             <tr>
               {[
                 { key: "playerName", label: "Player" },
@@ -58,6 +60,11 @@ export function PlayerTable({
                     type="button"
                     onClick={() => onSort(column.key as SortKey)}
                     className={headingClass}
+                    aria-label={
+                      sortKey === column.key
+                        ? `${column.label}, sorted ${sortDirection}`
+                        : `Sort by ${column.label}`
+                    }
                   >
                     {column.label}
                     <ArrowUpDown
@@ -66,11 +73,6 @@ export function PlayerTable({
                         sortKey === column.key ? "text-cyan-200" : "text-slate-500",
                       )}
                     />
-                    {sortKey === column.key ? (
-                      <span className="text-[11px] text-cyan-200">
-                        {sortDirection === "desc" ? "Desc" : "Asc"}
-                      </span>
-                    ) : null}
                   </button>
                 </th>
               ))}
@@ -89,8 +91,8 @@ export function PlayerTable({
                   key={player.playerId}
                   onClick={() => onSelect(player.playerId)}
                   className={cn(
-                    "cursor-pointer bg-transparent transition hover:bg-white/4",
-                    selected ? "bg-cyan-300/8" : "",
+                    "cursor-pointer bg-transparent transition hover:bg-white/[0.04]",
+                    selected ? "bg-cyan-300/7" : "",
                   )}
                 >
                   <td className="px-4 py-3">
@@ -101,6 +103,10 @@ export function PlayerTable({
                       <div>
                         <div className="font-medium text-white">{player.playerName}</div>
                         <div className="text-slate-400">{player.position}</div>
+                        <div className="mt-1 text-xs text-slate-500">
+                          Load index {player.cumulativeExposureScore} |{" "}
+                          {formatBaselineDelta(player.baselineDelta)} vs baseline
+                        </div>
                       </div>
                     </div>
                   </td>

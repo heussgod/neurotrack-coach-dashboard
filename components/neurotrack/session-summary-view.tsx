@@ -18,6 +18,7 @@ import {
 
 import { CoachShell } from "@/components/neurotrack/coach-shell";
 import { MountedChart } from "@/components/neurotrack/mounted-chart";
+import { ProofStrip } from "@/components/neurotrack/proof-strip";
 import {
   ActionButton,
   LiveBadge,
@@ -27,10 +28,15 @@ import {
 import { formatSessionDate, type SessionSummaryBundle } from "@/lib/neurotrack-data";
 
 export function SessionSummaryView({ summary }: { summary: SessionSummaryBundle }) {
-  const summaryLines = useMemo(() => summary.summaryBlock.split("\n"), [summary.summaryBlock]);
+  const summaryLines = useMemo(
+    () => summary.summaryBlock.split("\n"),
+    [summary.summaryBlock],
+  );
 
   function downloadSummary() {
-    const blob = new Blob([summary.summaryBlock], { type: "text/plain;charset=utf-8" });
+    const blob = new Blob([summary.summaryBlock], {
+      type: "text/plain;charset=utf-8",
+    });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -43,13 +49,13 @@ export function SessionSummaryView({ summary }: { summary: SessionSummaryBundle 
     <CoachShell
       eyebrow="Presentation-ready recap"
       title={`${summary.session.label} summary`}
-      description={`${summary.team.name} • ${formatSessionDate(summary.session.date)} • ${summary.session.venue}`}
+      description={`${summary.team.name} | ${formatSessionDate(summary.session.date)} | ${summary.session.venue}`}
       headerActions={
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-3">
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/6 px-3 py-2 text-sm font-medium text-white transition hover:bg-white/10"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/8 bg-white/[0.04] px-3 py-2 text-sm font-medium text-white transition hover:bg-white/[0.07]"
             >
               <ArrowLeft className="h-4 w-4" />
               Back to dashboard
@@ -72,38 +78,40 @@ export function SessionSummaryView({ summary }: { summary: SessionSummaryBundle 
           <StatTile
             label="Athletes monitored"
             value={String(summary.totals.activePlayers)}
-            helper="Athletes with session data included in the recap."
+            helper="Athletes included in the recap."
           />
           <StatTile
             label="Total events"
             value={String(summary.totals.totalLoggedEvents)}
-            helper="Probable events captured during the session."
+            helper="Probable events captured."
             accent="emerald"
           />
           <StatTile
             label="High-confidence alerts"
             value={String(summary.totals.highConfidenceAlerts)}
-            helper="Escalated events flagged for coach review."
+            helper="Escalated events for coach review."
             accent="amber"
           />
           <StatTile
             label="Flagged for review"
             value={String(summary.totals.playersRecommended)}
-            helper="Athletes above the coach review threshold."
+            helper="Athletes above the review threshold."
             accent="rose"
           />
           <StatTile
             label="Strongest event"
             value={`${summary.totals.strongestEvent} g`}
-            helper={`${summary.strongestEvent.playerName} recorded the session peak.`}
+            helper={`${summary.strongestEvent.playerName} recorded the peak.`}
             accent="cyan"
           />
         </div>
 
+        <ProofStrip />
+
         <SectionSurface
           eyebrow="Session timeline"
           title="How exposure built across the session"
-          description="The late-session jump aligns with the period where the highest-confidence alerts clustered."
+          description="The late-session jump aligns with the period where alerts clustered."
         >
           <MountedChart className="h-[340px]">
             <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
@@ -141,7 +149,7 @@ export function SessionSummaryView({ summary }: { summary: SessionSummaryBundle 
           <SectionSurface
             eyebrow="Top five highest-load athletes"
             title="Highest cumulative exposure scores"
-            description="Use this ranking to guide next-day heading dose or a closer video pass."
+            description="Use this ranking to guide next-day heading dose or video review."
           >
             <MountedChart className="h-[280px]">
               <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
@@ -177,7 +185,7 @@ export function SessionSummaryView({ summary }: { summary: SessionSummaryBundle 
           <SectionSurface
             eyebrow="Export-ready block"
             title="Coach brief"
-            description="Short enough to drop into a slide or share immediately after the session."
+            description="Short enough to drop into a slide or share right away."
           >
             <div className="rounded-lg border border-white/10 bg-[#09111c] p-4">
               <pre className="whitespace-pre-wrap font-sans text-sm leading-7 text-slate-200">

@@ -47,8 +47,7 @@ async function readFileText(file: File) {
   const canReadAsText =
     file.type.startsWith("text/") ||
     file.type.includes("json") ||
-    textFriendlyExtensions.has(extension) ||
-    file.size <= 1_500_000;
+    textFriendlyExtensions.has(extension);
 
   if (!canReadAsText) {
     return undefined;
@@ -104,7 +103,7 @@ export function AnalysisDropzone() {
       await new Promise((resolve) => window.setTimeout(resolve, 720));
       setAnalysis(result);
     } catch {
-      setError("That file could not be analyzed in demo mode. Try a CSV, JSON, or text export.");
+      setError("That file could not be analyzed cleanly. Try a CSV, JSON, or tabular text export.");
     } finally {
       setIsAnalyzing(false);
     }
@@ -149,8 +148,8 @@ export function AnalysisDropzone() {
   return (
     <SectionSurface
       eyebrow="Session intake"
-      title="Drop a file for quick coach analysis"
-      description="Upload a session export to surface athlete load, higher-confidence events, and parser readiness in one pass."
+      title="Analyze a session export"
+      description="Upload a fresh export to surface athlete load, higher-confidence events, and parser readiness in one pass."
     >
       <input
         ref={inputRef}
@@ -195,16 +194,16 @@ export function AnalysisDropzone() {
               <div className="max-w-2xl space-y-3">
                 <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/6 px-3 py-1.5 text-sm text-slate-200">
                   <ScanSearch className="h-4 w-4 text-cyan-200" />
-                  Demo intake parser ready
+                  CSV and JSON ready
                 </div>
 
                 <div>
                   <h3 className="text-2xl font-semibold text-white">
-                    Drag in a session export and get the coach brief immediately.
+                    Drop in a session export and get the coach brief immediately.
                   </h3>
                   <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">
-                    CSV and JSON files generate a live intake summary right away. Other files are
-                    still accepted, profiled, and staged for the next analysis step.
+                    CSV event logs and JSON session metadata are parsed right away. Other files are
+                    still accepted, profiled, and staged for the next adapter.
                   </p>
                 </div>
               </div>
@@ -228,10 +227,10 @@ export function AnalysisDropzone() {
 
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/8 pt-4 text-sm text-slate-400">
                 <span className="text-slate-300">
-                  Accepted now: CSV, JSON, TXT, TSV, XLSX, PDF, ZIP, MP4, BIN
+                  Primary support: CSV, JSON
                 </span>
                 <span className="h-1 w-1 rounded-full bg-slate-600" />
-                <span>Coach brief stays focused on load, alerts, and review priority.</span>
+                <span>Staged support: TSV, TXT, XLSX, ZIP, BIN</span>
               </div>
             </div>
           </div>
@@ -285,7 +284,7 @@ export function AnalysisDropzone() {
                       {analysis.fileName}
                     </h3>
                     <p className="mt-2 text-sm leading-6 text-slate-300">
-                      {analysis.detectedFormat} - {analysis.sizeLabel} - {analysis.ingestRoute}
+                      {analysis.detectedFormat} | {analysis.sizeLabel} | {analysis.ingestRoute}
                     </p>
                   </div>
 
@@ -348,13 +347,13 @@ export function AnalysisDropzone() {
                                 {athlete.jerseyNumber ? ` #${athlete.jerseyNumber}` : ""}
                               </p>
                               <p className="mt-1 text-xs text-slate-400">
-                                {athlete.events} events - strongest {athlete.strongestEvent} g
+                                {athlete.events} events | strongest {athlete.strongestEvent} g
                               </p>
                             </div>
 
                             <div className="flex items-center gap-3">
                               <div className="text-right text-xs text-slate-400">
-                                <p>Exposure {athlete.cumulativeExposureScore}</p>
+                                <p>Load index {athlete.cumulativeExposureScore}</p>
                                 <p>{athlete.highConfidenceEvents} high-confidence</p>
                               </div>
                               <CoachStatusPill status={athlete.status} />

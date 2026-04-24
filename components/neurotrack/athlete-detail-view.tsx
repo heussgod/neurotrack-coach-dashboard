@@ -2,16 +2,13 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { Activity, ArrowLeft, FileText, TrendingUp } from "lucide-react";
+import { ArrowLeft, FileText, ShieldAlert, TrendingUp } from "lucide-react";
 import {
   Area,
   AreaChart,
   Cell,
   Pie,
   PieChart,
-  PolarAngleAxis,
-  RadialBar,
-  RadialBarChart,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -35,6 +32,22 @@ import {
 
 const directionColors = ["#67e8f9", "#fbbf24", "#38bdf8", "#c084fc", "#34d399"];
 
+function formatDelta(value: number) {
+  return `${value >= 0 ? "+" : ""}${value}`;
+}
+
+function getAccent(status: AthleteDetailBundle["summary"]["status"]) {
+  if (status === "Review Recommended") {
+    return "rose" as const;
+  }
+
+  if (status === "Monitor") {
+    return "amber" as const;
+  }
+
+  return "emerald" as const;
+}
+
 export function AthleteDetailView({ detail }: { detail: AthleteDetailBundle }) {
   const timelineData = detail.events.map((event) => ({
     label: formatTime(event.timestamp),
@@ -42,37 +55,24 @@ export function AthleteDetailView({ detail }: { detail: AthleteDetailBundle }) {
     cumulativeExposureScore: event.cumulativeExposureScore,
   }));
 
-  const radialStatusData = [
-    {
-      name: "Current load",
-      value: detail.summary.cumulativeExposureScore,
-      fill:
-        detail.summary.status === "Review Recommended"
-          ? "#fb7185"
-          : detail.summary.status === "Monitor"
-            ? "#fbbf24"
-            : "#67e8f9",
-    },
-  ];
-
   return (
     <CoachShell
       eyebrow="Athlete detail"
       title={`${detail.athlete.playerName} #${detail.athlete.jerseyNumber}`}
-      description={`${detail.athlete.position} • ${detail.session.label} • ${formatSessionDate(detail.session.date)}`}
+      description={`${detail.athlete.position} | ${detail.session.label} | ${formatSessionDate(detail.session.date)}`}
       headerActions={
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-3">
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/6 px-3 py-2 text-sm font-medium text-white transition hover:bg-white/10"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/8 bg-white/[0.04] px-3 py-2 text-sm font-medium text-white transition hover:bg-white/[0.07]"
             >
               <ArrowLeft className="h-4 w-4" />
               Back to dashboard
             </Link>
             <Link
               href="/session-summary"
-              className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/6 px-3 py-2 text-sm font-medium text-white transition hover:bg-white/10"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/8 bg-white/[0.04] px-3 py-2 text-sm font-medium text-white transition hover:bg-white/[0.07]"
             >
               <FileText className="h-4 w-4" />
               Session summary
@@ -96,12 +96,12 @@ export function AthleteDetailView({ detail }: { detail: AthleteDetailBundle }) {
           <StatTile
             label="Session events"
             value={String(detail.summary.totalEvents)}
-            helper="Probable events logged for this athlete in the active session."
+            helper="Probable events logged in this session."
           />
           <StatTile
             label="High-confidence alerts"
             value={String(detail.summary.highConfidenceEvents)}
-            helper="Escalated events flagged for coach review."
+            helper="Escalated events for coach review."
             accent="amber"
           />
           <StatTile
@@ -111,10 +111,10 @@ export function AthleteDetailView({ detail }: { detail: AthleteDetailBundle }) {
             accent="rose"
           />
           <StatTile
-            label="Exposure score"
-            value={String(detail.summary.cumulativeExposureScore)}
-            helper="Current cumulative score versus the athlete's recent sessions."
-            accent="emerald"
+            label="Current status"
+            value={detail.summary.status}
+            helper={`Load index ${detail.summary.cumulativeExposureScore} | ${formatDelta(detail.summary.baselineDelta)} vs baseline`}
+            accent={getAccent(detail.summary.status)}
           />
         </div>
 
@@ -123,12 +123,12 @@ export function AthleteDetailView({ detail }: { detail: AthleteDetailBundle }) {
           title="Context for the current session"
           description={detail.note}
           actions={
-            <div className="rounded-lg border border-white/10 bg-white/4 px-3 py-2 text-sm text-slate-200">
+            <div className="rounded-lg border border-white/8 bg-white/[0.04] px-3 py-2 text-sm text-slate-200">
               Last event {formatTime(detail.summary.lastEventTime)}
             </div>
           }
         >
-          <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
+          <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
             <MountedChart className="h-[320px]">
               <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
                 <AreaChart data={timelineData}>
@@ -166,41 +166,50 @@ export function AthleteDetailView({ detail }: { detail: AthleteDetailBundle }) {
             </MountedChart>
 
             <div className="grid gap-4">
-              <div className="rounded-lg border border-white/10 bg-white/4 p-4">
+              <div className="rounded-lg border border-white/8 bg-white/[0.03] p-4">
                 <div className="flex items-center gap-2 text-sm text-slate-300">
-                  <Activity className="h-4 w-4 text-cyan-200" />
-                  Current session status
+                  <TrendingUp className="h-4 w-4 text-cyan-200" />
+                  Session snapshot
                 </div>
-                <div className="mt-5 flex items-center justify-between gap-4">
-                  <div>
-                    <div className="text-3xl font-semibold text-white">
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <div className="border-l border-white/10 pl-4">
+                    <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-400">
+                      Load index
+                    </p>
+                    <p className="mt-2 text-2xl font-semibold text-white">
                       {detail.summary.cumulativeExposureScore}
-                    </div>
-                    <div className="mt-2 text-sm text-slate-400">
-                      Exposure score this session
+                    </p>
+                  </div>
+                  <div className="border-l border-white/10 pl-4">
+                    <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-400">
+                      Change vs baseline
+                    </p>
+                    <p className="mt-2 text-2xl font-semibold text-white">
+                      {formatDelta(detail.summary.baselineDelta)}
+                    </p>
+                  </div>
+                  <div className="border-l border-white/10 pl-4">
+                    <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-400">
+                      Current status
+                    </p>
+                    <div className="mt-2">
+                      <CoachStatusPill status={detail.summary.status} />
                     </div>
                   </div>
-
-                  <MountedChart className="h-[132px] w-[132px]">
-                    <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
-                      <RadialBarChart
-                        data={radialStatusData}
-                        innerRadius="75%"
-                        outerRadius="100%"
-                        startAngle={90}
-                        endAngle={-270}
-                      >
-                        <PolarAngleAxis type="number" domain={[0, 100]} tick={false} />
-                        <RadialBar background cornerRadius={8} dataKey="value" />
-                      </RadialBarChart>
-                    </ResponsiveContainer>
-                  </MountedChart>
+                  <div className="border-l border-white/10 pl-4">
+                    <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-400">
+                      High-confidence events
+                    </p>
+                    <p className="mt-2 text-2xl font-semibold text-white">
+                      {detail.summary.highConfidenceEvents}
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              <div className="rounded-lg border border-white/10 bg-white/4 p-4">
+              <div className="rounded-lg border border-white/8 bg-white/[0.03] p-4">
                 <div className="inline-flex items-center gap-2 text-sm text-slate-300">
-                  <TrendingUp className="h-4 w-4 text-cyan-200" />
+                  <ShieldAlert className="h-4 w-4 text-cyan-200" />
                   Direction distribution
                 </div>
                 <div className="mt-4 flex items-center gap-5">
@@ -253,11 +262,11 @@ export function AthleteDetailView({ detail }: { detail: AthleteDetailBundle }) {
           </div>
         </SectionSurface>
 
-        <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+        <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
           <SectionSurface
             eyebrow="Recent sessions"
             title="Cumulative load trend"
-            description="Compare the current session with the athlete's last four monitored sessions."
+            description="Compare the current session with recent monitored sessions."
           >
             <MountedChart className="h-[280px]">
               <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
@@ -299,22 +308,23 @@ export function AthleteDetailView({ detail }: { detail: AthleteDetailBundle }) {
           <SectionSurface
             eyebrow="Recent high-confidence moments"
             title="Events most likely to merit review"
-            description="Use these timestamps to jump into video or compare with what coaches observed on the sideline."
+            description="Use these timestamps to jump into video review."
           >
             <div className="space-y-3">
               {detail.highConfidenceAlerts.length ? (
                 detail.highConfidenceAlerts.map((alert) => (
                   <div
                     key={alert.eventId}
-                    className="rounded-lg border border-white/10 bg-white/4 p-4"
+                    className="rounded-lg border border-white/8 bg-white/[0.03] p-4"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <p className="font-medium text-white">
-                          {alert.eventType} • {alert.eventIntensity} g
+                          {alert.eventType} | {alert.eventIntensity} g
                         </p>
                         <p className="mt-1 text-sm text-slate-400">
-                          {alert.eventDirection} • Confidence {(alert.confidenceScore * 100).toFixed(0)}%
+                          {alert.eventDirection} | Confidence{" "}
+                          {(alert.confidenceScore * 100).toFixed(0)}%
                         </p>
                       </div>
                       <div className="text-sm text-slate-400">
@@ -324,8 +334,9 @@ export function AthleteDetailView({ detail }: { detail: AthleteDetailBundle }) {
                   </div>
                 ))
               ) : (
-                <div className="rounded-lg border border-dashed border-white/10 bg-white/3 px-6 py-10 text-center text-sm text-slate-400">
-                  No higher-confidence alerts were recorded for this athlete in the current session.
+                <div className="rounded-lg border border-dashed border-white/8 bg-white/[0.02] px-6 py-10 text-center text-sm text-slate-400">
+                  No higher-confidence alerts were recorded for this athlete in the
+                  current session.
                 </div>
               )}
             </div>

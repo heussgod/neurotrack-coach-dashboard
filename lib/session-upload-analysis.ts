@@ -20,6 +20,7 @@ type UploadedEvent = {
   confidenceScore: number;
   confidenceLevel: "Low" | "Medium" | "High";
   cumulativeExposureScore: number;
+  loadValue: number;
   status: PlayerStatus;
 };
 
@@ -32,6 +33,21 @@ type UploadedAthlete = {
   highConfidenceEvents: number;
   cumulativeExposureScore: number;
   status: PlayerStatus;
+};
+
+type UploadMetadata = {
+  sessionId?: string;
+  playerName?: string;
+  playerId?: string;
+  thresholdG?: number;
+  totalEvents?: number;
+  metadataFields: string[];
+};
+
+type ParsedUpload = {
+  columns: string[];
+  rows: UploadedRow[];
+  metadata?: UploadMetadata;
 };
 
 export type UploadConfidenceBand =
@@ -67,7 +83,14 @@ type UploadInput = {
 };
 
 const fieldAliases = {
-  playerId: ["playerid", "athleteid", "player_id", "athlete_id", "id"],
+  playerId: [
+    "playerid",
+    "athleteid",
+    "player_id",
+    "athlete_id",
+    "id",
+    "playeresp32",
+  ],
   playerName: [
     "playername",
     "athletename",
@@ -76,9 +99,17 @@ const fieldAliases = {
     "player",
     "athlete",
     "name",
+    "playerpython",
   ],
   jerseyNumber: ["jerseynumber", "jersey", "number", "shirt"],
-  timestamp: ["timestamp", "time", "datetime", "date", "eventtime", "event_time"],
+  timestamp: [
+    "timestamp",
+    "time",
+    "datetime",
+    "date",
+    "eventtime",
+    "event_time",
+  ],
   eventIntensity: [
     "eventintensity",
     "intensity",
@@ -88,6 +119,7 @@ const fieldAliases = {
     "g_force",
     "peak_g",
   ],
+  magnitudeMs2: ["magnitudems2", "magnitude", "magnitude_ms2", "accelms2"],
   eventDirection: [
     "eventdirection",
     "direction",
@@ -96,13 +128,14 @@ const fieldAliases = {
     "vector",
   ],
   eventType: ["eventtype", "event", "type", "event_type", "impacttype"],
-  confidenceLevel: ["confidencelevel", "confidence", "level", "alertlevel", "alert_level"],
+  confidenceLevel: ["confidencelevel", "level", "alertlevel", "alert_level"],
   confidenceScore: [
     "confidencescore",
     "confidence_score",
     "probability",
     "score",
     "confidencepct",
+    "confidence",
   ],
   cumulativeExposureScore: [
     "cumulativeexposurescore",
@@ -112,6 +145,8 @@ const fieldAliases = {
     "load",
     "loadscore",
     "cumulative_load",
+    "sessionload",
+    "loadindex",
   ],
   status: ["status", "coachstatus", "coach_status"],
 } satisfies Record<string, string[]>;
@@ -160,6 +195,10 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
+function roundImpact(value: number) {
+  return value >= 10 ? Math.round(value) : Number(value.toFixed(3));
+}
+
 function parseNumber(input?: string) {
   if (!input) {
     return undefined;
@@ -185,12 +224,25 @@ function mapDirection(input?: string): EventDirection {
     return "Right lateral";
   }
 
-  if (value.includes("back") || value.includes("posterior")) {
+  if (
+    value.includes("back") ||
+    value.includes("rear") ||
+    value.includes("posterior")
+  ) {
     return "Posterior";
   }
 
   if (value.includes("crown") || value.includes("top")) {
     return "Crown";
+  }
+
+  if (
+    value.includes("front") ||
+    value.includes("frontal") ||
+    value.includes("chin") ||
+    value.includes("face")
+  ) {
+    return "Frontal";
   }
 
   return "Frontal";
@@ -216,13 +268,32 @@ function getStatus(score: number): PlayerStatus {
   return "Normal";
 }
 
+function normalizeIntensity(value: number) {
+  if (value > 12) {
+    return clamp(value / 90, 0, 1);
+  }
+
+  return clamp(value / 5.5, 0, 1);
+}
+
+function average(values: number[]) {
+  if (!values.length) {
+    return 0;
+  }
+
+  return values.reduce((total, value) => total + value, 0) / values.length;
+}
+
 function parseConfidence(
   levelValue?: string,
   scoreValue?: string,
   intensity?: number,
 ): Pick<UploadedEvent, "confidenceLevel" | "confidenceScore"> {
   const explicitScore = parseNumber(scoreValue);
-  const normalizedLevel = (levelValue ?? "").toLowerCase();
+  const numericLevelScore = parseNumber(levelValue);
+  const normalizedLevel = numericLevelScore === undefined ? (levelValue ?? "").toLowerCase() : "";
+
+  let confidenceScore = explicitScore ?? numericLevelScore;
   let confidenceLevel: UploadedEvent["confidenceLevel"] = "Low";
 
   if (normalizedLevel.includes("high")) {
@@ -236,26 +307,20 @@ function parseConfidence(
     confidenceLevel = "Low";
   }
 
-  let confidenceScore = explicitScore;
   if (confidenceScore !== undefined && confidenceScore > 1) {
     confidenceScore = confidenceScore / 100;
   }
 
   if (confidenceScore === undefined) {
-    if (confidenceLevel === "High") {
-      confidenceScore = 0.88;
-    } else if (confidenceLevel === "Medium") {
-      confidenceScore = 0.68;
-    } else {
-      confidenceScore = intensity && intensity >= 68 ? 0.84 : 0.42;
-    }
+    const severity = intensity ? normalizeIntensity(intensity) : 0.35;
+    confidenceScore = 0.38 + severity * 0.52;
   }
 
   confidenceScore = clamp(confidenceScore, 0, 0.99);
 
   if (confidenceScore >= 0.82) {
     confidenceLevel = "High";
-  } else if (confidenceScore >= 0.58) {
+  } else if (confidenceScore >= 0.64) {
     confidenceLevel = "Medium";
   } else {
     confidenceLevel = "Low";
@@ -404,18 +469,33 @@ function parseDelimitedText(text: string, separator: string) {
   return { columns, rows: parsedRows };
 }
 
-function parseJsonRows(text: string) {
+function parseJsonPayload(text: string): ParsedUpload {
   const parsed = JSON.parse(text) as unknown;
 
   if (Array.isArray(parsed)) {
-    return parsed.filter(
-      (entry): entry is Record<string, unknown> =>
-        typeof entry === "object" && entry !== null && !Array.isArray(entry),
-    );
+    const rows = parsed
+      .filter(
+        (entry): entry is Record<string, unknown> =>
+          typeof entry === "object" && entry !== null && !Array.isArray(entry),
+      )
+      .map((record) =>
+        Object.fromEntries(
+          Object.entries(record).map(([key, value]) => [
+            key,
+            value === null || value === undefined ? "" : String(value),
+          ]),
+        ),
+      );
+
+    return {
+      rows,
+      columns: Array.from(new Set(rows.flatMap((row) => Object.keys(row)).filter(Boolean))),
+    };
   }
 
   if (parsed && typeof parsed === "object") {
-    const objectValues = Object.values(parsed).find(
+    const record = parsed as Record<string, unknown>;
+    const arrayEntry = Object.values(record).find(
       (value) =>
         Array.isArray(value) &&
         value.every(
@@ -423,43 +503,106 @@ function parseJsonRows(text: string) {
         ),
     );
 
-    if (Array.isArray(objectValues)) {
-      return objectValues as Record<string, unknown>[];
+    const metadataFields = Object.entries(record)
+      .filter(([, value]) => !Array.isArray(value) && typeof value !== "object")
+      .map(([key]) => key);
+    const metadata = {
+      sessionId:
+        typeof record.session_id === "string" ? record.session_id : undefined,
+      playerName:
+        typeof record.player_python === "string"
+          ? record.player_python
+          : typeof record.player_esp32 === "string"
+            ? record.player_esp32
+            : undefined,
+      playerId:
+        typeof record.player_esp32 === "string"
+          ? record.player_esp32
+          : typeof record.player_python === "string"
+            ? record.player_python
+            : undefined,
+      thresholdG:
+        typeof record.threshold_g === "number"
+          ? record.threshold_g
+          : parseNumber(String(record.threshold_g ?? "")),
+      totalEvents:
+        typeof record.total_events === "number"
+          ? record.total_events
+          : parseNumber(String(record.total_events ?? "")),
+      metadataFields,
+    } satisfies UploadMetadata;
+
+    if (Array.isArray(arrayEntry)) {
+      const rows = arrayEntry.map((entry) =>
+        Object.fromEntries(
+          Object.entries(entry).map(([key, value]) => [
+            key,
+            value === null || value === undefined ? "" : String(value),
+          ]),
+        ),
+      );
+
+      return {
+        rows,
+        columns: Array.from(new Set(rows.flatMap((row) => Object.keys(row)).filter(Boolean))),
+        metadata,
+      };
     }
+
+    return { rows: [], columns: [], metadata };
   }
 
-  return [];
+  return { rows: [], columns: [] };
 }
 
-function recordToRow(record: Record<string, unknown>) {
-  return Object.fromEntries(
-    Object.entries(record).map(([key, value]) => [
-      key,
-      value === null || value === undefined ? "" : String(value),
-    ]),
-  );
+function parseUpload(input: UploadInput, detectedFormat: string): ParsedUpload {
+  if (detectedFormat === "JSON") {
+    return parseJsonPayload(input.text ?? "");
+  }
+
+  const separator =
+    detectedFormat === "Delimited text" ? "\t" : pickDelimitedSeparator(input.text ?? "");
+  const parsed = parseDelimitedText(input.text ?? "", separator);
+  return { rows: parsed.rows, columns: parsed.columns };
 }
 
-function normalizeEvent(row: UploadedRow, index: number): UploadedEvent | undefined {
+function extractIntensity(row: UploadedRow) {
+  const primary = parseNumber(getValue(row, "eventIntensity"));
+  if (primary !== undefined) {
+    return primary;
+  }
+
+  const magnitudeMs2 = parseNumber(getValue(row, "magnitudeMs2"));
+  if (magnitudeMs2 !== undefined) {
+    return magnitudeMs2 / 9.80665;
+  }
+
+  return undefined;
+}
+
+function normalizeEvent(row: UploadedRow): UploadedEvent | undefined {
   const playerName =
     getValue(row, "playerName")?.trim() || getValue(row, "playerId")?.trim();
   const playerId =
     getValue(row, "playerId")?.trim() || (playerName ? slugify(playerName) : "");
-  const intensity = parseNumber(getValue(row, "eventIntensity"));
+  const intensity = extractIntensity(row);
 
   if (!playerName || !playerId || intensity === undefined) {
     return undefined;
   }
 
+  const loadValue =
+    parseNumber(getValue(row, "cumulativeExposureScore")) ?? intensity;
   const confidence = parseConfidence(
     getValue(row, "confidenceLevel"),
     getValue(row, "confidenceScore"),
     intensity,
   );
-  const exposureSeed =
-    parseNumber(getValue(row, "cumulativeExposureScore")) ??
-    intensity * 0.62 + index * 1.4 + confidence.confidenceScore * 12;
-  const cumulativeExposureScore = Math.round(exposureSeed);
+  const eventLoadContribution = normalizeIntensity(intensity) * (0.55 + confidence.confidenceScore * 0.45);
+  const cumulativeExposureScore = Math.max(
+    1,
+    Math.round(eventLoadContribution * 100),
+  );
   const status =
     parseStatus(getValue(row, "status")) ?? getStatus(cumulativeExposureScore);
 
@@ -468,51 +611,76 @@ function normalizeEvent(row: UploadedRow, index: number): UploadedEvent | undefi
     playerName,
     jerseyNumber: parseNumber(getValue(row, "jerseyNumber")),
     timestamp: getValue(row, "timestamp"),
-    eventIntensity: Math.round(intensity),
+    eventIntensity: roundImpact(intensity),
     eventDirection: mapDirection(getValue(row, "eventDirection")),
-    eventType: getValue(row, "eventType")?.trim() || "Imported event",
+    eventType: getValue(row, "eventType")?.trim() || "Prototype sensor log",
     confidenceScore: confidence.confidenceScore,
     confidenceLevel: confidence.confidenceLevel,
     cumulativeExposureScore,
+    loadValue,
     status,
   } satisfies UploadedEvent;
 }
 
+function computeAthleteLoadIndex(events: UploadedEvent[]) {
+  const normalizedImpacts = events.map((event) => normalizeIntensity(event.eventIntensity));
+  const weightedSeverity = events.reduce((total, event) => {
+    const severity = normalizeIntensity(event.eventIntensity);
+    return total + severity * (0.55 + event.confidenceScore * 0.45);
+  }, 0);
+  const highConfidenceRatio =
+    events.filter((event) => event.confidenceLevel === "High").length / events.length;
+  const repeatedLoadFactor = Math.min(
+    events.length / (events.some((event) => event.eventIntensity > 12) ? 18 : 32),
+    1,
+  );
+
+  return Math.round(
+    clamp(
+      weightedSeverity / (events.some((event) => event.eventIntensity > 12) ? 2.6 : 4.4) +
+        average(normalizedImpacts) * 18 +
+        Math.max(...normalizedImpacts) * 18 +
+        highConfidenceRatio * 12 +
+        repeatedLoadFactor * 10,
+      0,
+      100,
+    ),
+  );
+}
+
 function buildAthleteSummaries(events: UploadedEvent[]) {
-  const athletesById = new Map<string, UploadedAthlete>();
+  const eventsByAthlete = new Map<string, UploadedEvent[]>();
 
   for (const event of events) {
-    const existing = athletesById.get(event.playerId);
-    const nextStatus =
-      event.status === "Review Recommended" ||
-      existing?.status === "Review Recommended"
-        ? "Review Recommended"
-        : event.status === "Monitor" || existing?.status === "Monitor"
-          ? "Monitor"
-          : "Normal";
-
-    athletesById.set(event.playerId, {
-      playerId: event.playerId,
-      playerName: event.playerName,
-      jerseyNumber: event.jerseyNumber ?? existing?.jerseyNumber,
-      events: (existing?.events ?? 0) + 1,
-      strongestEvent: Math.max(existing?.strongestEvent ?? 0, event.eventIntensity),
-      highConfidenceEvents:
-        (existing?.highConfidenceEvents ?? 0) +
-        (event.confidenceLevel === "High" ? 1 : 0),
-      cumulativeExposureScore: Math.max(
-        existing?.cumulativeExposureScore ?? 0,
-        event.cumulativeExposureScore,
-      ),
-      status: nextStatus,
-    });
+    const current = eventsByAthlete.get(event.playerId) ?? [];
+    current.push(event);
+    eventsByAthlete.set(event.playerId, current);
   }
 
-  return Array.from(athletesById.values()).sort(
-    (left, right) =>
-      right.cumulativeExposureScore - left.cumulativeExposureScore ||
-      right.strongestEvent - left.strongestEvent,
-  );
+  return Array.from(eventsByAthlete.entries())
+    .map(([playerId, playerEvents]) => {
+      const firstEvent = playerEvents[0];
+      const strongestEvent = Math.max(...playerEvents.map((event) => event.eventIntensity));
+      const loadIndex = computeAthleteLoadIndex(playerEvents);
+
+      return {
+        playerId,
+        playerName: firstEvent.playerName,
+        jerseyNumber: firstEvent.jerseyNumber,
+        events: playerEvents.length,
+        strongestEvent: roundImpact(strongestEvent),
+        highConfidenceEvents: playerEvents.filter(
+          (event) => event.confidenceLevel === "High",
+        ).length,
+        cumulativeExposureScore: loadIndex,
+        status: getStatus(loadIndex),
+      } satisfies UploadedAthlete;
+    })
+    .sort(
+      (left, right) =>
+        right.cumulativeExposureScore - left.cumulativeExposureScore ||
+        right.strongestEvent - left.strongestEvent,
+    );
 }
 
 function buildDirectionMix(events: UploadedEvent[]) {
@@ -560,13 +728,59 @@ function buildMetadataAnalysis(
     issues: issues.length
       ? issues
       : [
-          "This file type is accepted, but the demo parser needs mapped event fields before athlete-level analysis can run.",
+          "This file type is accepted, but the intake parser still needs mapped event fields before athlete-level analysis can run.",
         ],
     topAthletes: [],
     directionMix: [],
     note: "File staged successfully. Add mapped event fields to unlock coach-facing analysis.",
     helperText:
-      "CSV and JSON files are parsed immediately in demo mode. Other files are profiled and routed for a future adapter.",
+      "CSV and JSON files with event rows are parsed immediately. Other exports are profiled and staged for the next analysis step.",
+  };
+}
+
+function buildMetadataSummary(
+  input: UploadInput,
+  detectedFormat: string,
+  metadata: UploadMetadata,
+): UploadedFileAnalysis {
+  const playerLabel = metadata.playerName ?? metadata.playerId ?? "Session metadata";
+  const thresholdText =
+    metadata.thresholdG !== undefined ? `Threshold ${metadata.thresholdG.toFixed(3)} g.` : "";
+
+  return {
+    fileName: input.name,
+    detectedFormat,
+    sizeLabel: formatFileSize(input.size),
+    ingestRoute: "Session metadata summary",
+    confidenceBand: "Partial mapping",
+    acceptedEvents: metadata.totalEvents ?? 0,
+    totalRows: 0,
+    playersDetected: metadata.playerName || metadata.playerId ? 1 : 0,
+    highConfidenceAlerts: 0,
+    playersRecommended: 0,
+    strongestEvent: null,
+    recognizedColumns: metadata.metadataFields,
+    issues: [
+      "This JSON file contains session metadata only. Upload the paired CSV log for athlete ranking, direction mix, and review status.",
+    ],
+    topAthletes:
+      metadata.playerName || metadata.playerId
+        ? [
+            {
+              playerId: metadata.playerId ?? slugify(playerLabel),
+              playerName: playerLabel,
+              events: metadata.totalEvents ?? 0,
+              strongestEvent: 0,
+              highConfidenceEvents: 0,
+              cumulativeExposureScore: 0,
+              status: "Normal",
+            },
+          ]
+        : [],
+    directionMix: [],
+    note: `${playerLabel} metadata loaded successfully. ${thresholdText}`.trim(),
+    helperText:
+      "Metadata uploads are useful for session context, but the CSV event log is still needed for coach-facing risk analysis.",
   };
 }
 
@@ -574,10 +788,9 @@ export function analyzeSessionUpload(input: UploadInput): UploadedFileAnalysis {
   const detectedFormat = inferFormat(input);
   const extension = getExtension(input.name);
   const text = input.text?.trim() ?? "";
-  const issues: string[] = [];
 
   if (!text && (structuredExtensions.has(extension) || likelyBinaryExtensions.has(extension))) {
-    return buildMetadataAnalysis(input, detectedFormat, issues);
+    return buildMetadataAnalysis(input, detectedFormat, []);
   }
 
   if (!text && !textExtensions.has(extension)) {
@@ -586,49 +799,41 @@ export function analyzeSessionUpload(input: UploadInput): UploadedFileAnalysis {
     ]);
   }
 
-  let columns: string[] = [];
-  let rows: UploadedRow[] = [];
+  let parsed: ParsedUpload;
 
   try {
-    if (detectedFormat === "JSON") {
-      const records = parseJsonRows(text);
-      rows = records.map(recordToRow);
-      columns = Array.from(
-        new Set(rows.flatMap((row) => Object.keys(row)).filter(Boolean)),
-      );
-    } else {
-      const separator =
-        detectedFormat === "Delimited text" ? "\t" : pickDelimitedSeparator(text);
-      const parsed = parseDelimitedText(text, separator);
-      rows = parsed.rows;
-      columns = parsed.columns;
-    }
+    parsed = parseUpload(input, detectedFormat);
   } catch {
     return buildMetadataAnalysis(input, detectedFormat, [
       "The file could not be parsed cleanly. It has been accepted and staged for manual mapping.",
     ]);
   }
 
-  if (!rows.length) {
+  if (!parsed.rows.length && parsed.metadata) {
+    return buildMetadataSummary(input, detectedFormat, parsed.metadata);
+  }
+
+  if (!parsed.rows.length) {
     return buildMetadataAnalysis(input, detectedFormat, [
       "No structured rows were detected in the file. Add a header row or JSON event array to generate a coach summary.",
     ]);
   }
 
   const recognizedColumns = Object.keys(fieldAliases).filter((field) =>
-    columns.some((column) => getMatchedKey(column, field as keyof typeof fieldAliases)),
+    parsed.columns.some((column) => getMatchedKey(column, field as keyof typeof fieldAliases)),
   );
-  const normalizedEvents = rows
-    .map((row, index) => normalizeEvent(row, index))
+  const normalizedEvents = parsed.rows
+    .map((row) => normalizeEvent(row))
     .filter((event): event is UploadedEvent => Boolean(event));
+  const issues: string[] = [];
 
   if (!recognizedColumns.includes("playerName") && !recognizedColumns.includes("playerId")) {
     issues.push("Player identifiers were not mapped. Add playerName or playerId to rank athletes.");
   }
 
-  if (!recognizedColumns.includes("eventIntensity")) {
+  if (!recognizedColumns.includes("eventIntensity") && !recognizedColumns.includes("magnitudeMs2")) {
     issues.push(
-      "Event intensity was not detected. Add eventIntensity, g, or peakG to unlock alert scoring.",
+      "Event intensity was not detected. Add eventIntensity, g, or magnitude_ms2 to unlock alert scoring.",
     );
   }
 
@@ -636,8 +841,16 @@ export function analyzeSessionUpload(input: UploadInput): UploadedFileAnalysis {
     issues.push("Timestamp was not detected. Session ordering will stay approximate.");
   }
 
+  if (!recognizedColumns.includes("confidenceScore") && !recognizedColumns.includes("confidenceLevel")) {
+    issues.push(
+      "Confidence values were inferred. Add a confidence or confidenceScore column for cleaner coach triage.",
+    );
+  }
+
   if (!recognizedColumns.includes("cumulativeExposureScore")) {
-    issues.push("Cumulative exposure was inferred from event intensity because no load column was found.");
+    issues.push(
+      "Session load index was inferred from repeated event intensity and confidence because no direct load column was found.",
+    );
   }
 
   const athletes = buildAthleteSummaries(normalizedEvents);
@@ -660,7 +873,7 @@ export function analyzeSessionUpload(input: UploadInput): UploadedFileAnalysis {
 
   const ingestRoute =
     confidenceBand === "Coach-ready"
-      ? "Client-side quick analysis"
+      ? "Client-side session analysis"
       : confidenceBand === "Partial mapping"
         ? "Partial coach summary with inferred fields"
         : "Metadata intake only";
@@ -671,7 +884,7 @@ export function analyzeSessionUpload(input: UploadInput): UploadedFileAnalysis {
       : playersRecommended > 0
         ? `${playersRecommended} athlete${playersRecommended === 1 ? "" : "s"} surfaced for closer review from the uploaded file.`
         : highConfidenceAlerts > 0
-          ? "Uploaded session contains higher-confidence events, but overall load remains below the current review threshold."
+          ? "Uploaded session contains higher-confidence rows, but overall cumulative load remains below the current review threshold."
           : "Uploaded session load looks manageable against the current coach thresholds.";
 
   return {
@@ -681,18 +894,21 @@ export function analyzeSessionUpload(input: UploadInput): UploadedFileAnalysis {
     ingestRoute,
     confidenceBand,
     acceptedEvents: normalizedEvents.length,
-    totalRows: rows.length,
+    totalRows: parsed.rows.length,
     playersDetected: athletes.length,
     highConfidenceAlerts,
     playersRecommended,
-    strongestEvent,
-    recognizedColumns,
+    strongestEvent: strongestEvent !== null ? roundImpact(strongestEvent) : null,
+    recognizedColumns: [
+      ...recognizedColumns,
+      ...(parsed.metadata?.metadataFields ?? []),
+    ].filter((value, index, array) => array.indexOf(value) === index),
     issues,
     topAthletes: athletes.slice(0, 4),
     directionMix: buildDirectionMix(normalizedEvents),
     note,
     helperText:
-      "Use this intake to spot elevated session load quickly before the file moves into the full analysis pipeline.",
+      "This intake now reads the full row count, handles numeric confidence values, and builds the review signal from cumulative session load instead of a single row.",
   };
 }
 
