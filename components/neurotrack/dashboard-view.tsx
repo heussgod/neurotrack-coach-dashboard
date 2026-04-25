@@ -25,7 +25,6 @@ import {
 import { CoachShell } from "@/components/neurotrack/coach-shell";
 import { MountedChart } from "@/components/neurotrack/mounted-chart";
 import { PlayerTable, type SortKey } from "@/components/neurotrack/player-table";
-import { ProofStrip } from "@/components/neurotrack/proof-strip";
 import {
   ActionButton,
   CoachStatusPill,
@@ -287,10 +286,6 @@ export function DashboardView() {
             helper="Athletes currently above the review threshold."
             accent="rose"
           />
-        </motion.div>
-
-        <motion.div variants={itemMotion}>
-          <ProofStrip />
         </motion.div>
 
         <div className="grid gap-6 xl:grid-cols-[1.48fr_0.92fr]">

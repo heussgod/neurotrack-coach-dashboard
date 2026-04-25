@@ -18,7 +18,6 @@ import {
 
 import { CoachShell } from "@/components/neurotrack/coach-shell";
 import { MountedChart } from "@/components/neurotrack/mounted-chart";
-import { ProofStrip } from "@/components/neurotrack/proof-strip";
 import {
   ActionButton,
   LiveBadge,
@@ -105,8 +104,6 @@ export function SessionSummaryView({ summary }: { summary: SessionSummaryBundle 
             accent="cyan"
           />
         </div>
-
-        <ProofStrip />
 
         <SectionSurface
           eyebrow="Session timeline"

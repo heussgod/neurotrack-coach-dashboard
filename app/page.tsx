@@ -3,7 +3,6 @@ import Link from "next/link";
 import { ArrowRight, ShieldCheck, Signal, TrendingUp, Upload } from "lucide-react";
 
 import { Brand } from "@/components/neurotrack/brand";
-import { ProofStrip } from "@/components/neurotrack/proof-strip";
 import { formatSessionDate, getSessionSummaryBundle } from "@/lib/neurotrack-data";
 
 const heroImage =
@@ -173,8 +172,6 @@ export default function LandingPage() {
       </section>
 
       <div className="mx-auto max-w-[1440px] px-4 pb-16 sm:px-6 lg:px-8">
-        <ProofStrip className="-mt-6" />
-
         <section className="grid gap-6 border-t border-white/8 py-14 lg:grid-cols-3">
           {overviewPoints.map((item) => {
             const Icon = item.icon;

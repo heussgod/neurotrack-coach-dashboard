@@ -3,7 +3,6 @@ import { ArrowRight } from "lucide-react";
 
 import { AnalysisDropzone } from "@/components/neurotrack/analysis-dropzone";
 import { CoachShell } from "@/components/neurotrack/coach-shell";
-import { ProofStrip } from "@/components/neurotrack/proof-strip";
 import { LiveBadge, SectionSurface } from "@/components/neurotrack/surface";
 
 export default function IntakePage() {
@@ -35,8 +34,6 @@ export default function IntakePage() {
       }
     >
       <div className="space-y-6">
-        <ProofStrip />
-
         <div className="grid gap-6 xl:grid-cols-[1.14fr_0.86fr]">
           <AnalysisDropzone />
 
